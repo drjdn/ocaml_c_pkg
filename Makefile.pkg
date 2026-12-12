@@ -1,17 +1,42 @@
-.PHONY: build clean all
+.PHONY: build package test clean all
+
+RT = ocaml-5.3.0-runtime
+
+# After configure has run, this defines CC, OC_CFLAGS, OC_LDFLAGS,
+# BYTECCLIBS (the C libraries the runtime needs on this system), and the
+# file extensions A and EXE (EXE is .exe on Cygwin).
+ROOTDIR = $(RT)
+-include $(RT)/Makefile.build_config
 
 build:
-	cd ocaml-4.14.0-runtime; ./configure; make runtime
-	cp ocaml-4.14.0-runtime/runtime/libcamlrun.a .
-	$(MAKE)  -C ocaml-4.14.0-runtime/unix
-	cp ocaml-4.14.0-runtime/unix/libunix.a .
-	cc -fPIC -Wall -I./ocaml-4.14.0-runtime/runtime -o run main.c embed_out.c libcamlrun.a libunix.a -lm -ldl
+	test -f $(RT)/Makefile.config || (cd $(RT) && ./configure)
+	$(MAKE) package
+
+# Run through a sub-make, so that the configuration above has been read.
+package:
+	$(MAKE) -C $(RT) runtime/libcamlrun.$(A)
+	cp $(RT)/runtime/libcamlrun.$(A) .
+	$(MAKE) -C $(RT)/unix
+	cp $(RT)/unix/libunix.$(A) .
+	$(MAKE) run$(EXE)
+
+run$(EXE): main.c embed_out.c libcamlrun.$(A) libunix.$(A)
+	$(CC) $(OC_CFLAGS) -I$(RT)/runtime $(OC_LDFLAGS) -o $@ main.c embed_out.c \
+	  libunix.$(A) libcamlrun.$(A) $(BYTECCLIBS)
+
+# Builds everything, then checks the demo program's output and runs the
+# test programs in tests/.
+test: build
+	./run$(EXE) > run.out
+	grep -q 'hello embedded world 2' run.out
+	grep -q 'After calling OCaml' run.out
+	rm -f run.out
+	$(MAKE) -C tests
 
 clean:
-	rm -rf run libcamlrun.a libunix.a
-	$(MAKE) -C ocaml-4.14.0-runtime/runtime clean
-	$(MAKE) -C ocaml-4.14.0-runtime/stdlib clean
-	$(MAKE) -C ocaml-4.14.0-runtime/tools clean
-	$(MAKE) -C ocaml-4.14.0-runtime/unix clean
+	-$(MAKE) -C tests clean
+	rm -f run run.exe run.out libcamlrun.a libunix.a
+	-$(MAKE) -C $(RT)/unix clean
+	rm -f $(addprefix $(RT)/runtime/, *.o *.a ld.conf sak sak.exe)
 
 all: build

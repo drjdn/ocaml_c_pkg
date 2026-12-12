@@ -1,0 +1,33 @@
+# Builds and runs the test programs.  This file becomes pkg/tests/Makefile;
+# the test_*.c files next to it were generated from tests/*.ml by the top-level
+# Makefile, so only a C compiler is needed here.  Run it with `make test` in
+# pkg/, which builds the runtime and libraries first.
+
+RT = ../ocaml-5.3.0-runtime
+ROOTDIR = $(RT)
+-include $(RT)/Makefile.build_config
+
+TESTS = $(basename $(wildcard test_*.c))
+PROGS = $(addsuffix $(EXE),$(TESTS))
+
+# Fail a test that hangs (if timeout(1) is available).
+TIMEOUT = $(shell command -v timeout >/dev/null 2>&1 && echo timeout 300)
+
+.PHONY: check clean
+check: $(PROGS)
+	@failed=""; \
+	for t in $(TESTS); do \
+	  echo "== $$t"; \
+	  if $(TIMEOUT) ./$$t$(EXE); then :; else \
+	    echo "** $$t FAILED (exit status $$?)"; failed="$$failed $$t"; \
+	  fi; \
+	done; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi; \
+	echo "All $(words $(TESTS)) test programs passed."
+
+$(PROGS): %$(EXE): %.c harness.c ../libcamlrun.$(A) ../libunix.$(A)
+	$(CC) $(OC_CFLAGS) -I$(RT)/runtime $(OC_LDFLAGS) -o $@ harness.c $< \
+	  ../libunix.$(A) ../libcamlrun.$(A) $(BYTECCLIBS)
+
+clean:
+	rm -f $(TESTS) $(addsuffix .exe,$(TESTS))
